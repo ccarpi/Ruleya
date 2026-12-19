@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Ruleta de Números 1-200</title>
+  <title>Ruleta Aleatoria de Números</title>
   <style>
     :root {
       --bg: #f4f7fb;
@@ -11,11 +11,7 @@
       --text: #1e293b;
       --muted: #64748b;
       --primary: #4f46e5;
-      --primary-hover: #4338ca;
       --accent: #ec4899;
-      --ok: #10b981;
-      --warn: #f59e0b;
-      --danger: #ef4444;
       --border: #e2e8f0;
       --shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
     }
@@ -59,7 +55,7 @@
 
     .header {
       text-align: center;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
 
     .header h1 {
@@ -309,6 +305,44 @@
       text-align: center;
     }
 
+    .remove-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      margin-bottom: 14px;
+    }
+
+    .remove-box label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+
+    .remove-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .remove-row input {
+      flex: 1;
+      min-width: 0;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.88rem;
+      background: #fff;
+    }
+
+    .remove-hint {
+      display: block;
+      margin-top: 5px;
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
     .history-header {
       display: flex;
       justify-content: space-between;
@@ -442,7 +476,7 @@
   <div class="app">
     <div class="card">
       <div class="header">
-        <h1>Ruleta de Números</h1>
+        <h1>Ruleta Aleatoria</h1>
         <div class="status-pill" id="saveStatus">
           <span class="dot"></span>
           <span id="saveText">Progreso guardado</span>
@@ -451,6 +485,8 @@
 
       <div class="toolbar">
         <button class="chip-btn active" id="toggleAutoRemove" type="button">✅ Auto-retirar: ON</button>
+        <button class="chip-btn" id="shuffleBtn" type="button">🔀 Mezclar</button>
+        <button class="chip-btn" id="sortBtn" type="button">↕️ Ordenar</button>
         <button class="chip-btn" id="toggleZoom" type="button">🔍 Lupa: OFF</button>
         <button class="chip-btn active" id="toggleSound" type="button">🔔 Sonido: ON</button>
         <button class="chip-btn" id="openBackup" type="button">💾 Respaldo</button>
@@ -502,6 +538,15 @@
         <button class="btn-secondary" id="resetBtn" type="button" style="color:#b91c1c;">Reiniciar</button>
       </div>
 
+      <div class="remove-box">
+        <label for="manualRemoveInput">✂️ Retirar números que ya salieron</label>
+        <div class="remove-row">
+          <input id="manualRemoveInput" type="text" placeholder="Ej: 5, 12, 40-45" />
+          <button class="btn-secondary" id="manualRemoveBtn" type="button">Retirar</button>
+        </div>
+        <small class="remove-hint" id="manualRemoveHint">Separa por comas o espacios. También acepta rangos (10-15).</small>
+      </div>
+
       <div class="history-header">
         <h2>Historial de números</h2>
         <button class="chip-btn" id="copyHistoryBtn" type="button">📋 Copiar</button>
@@ -521,7 +566,6 @@
       <div class="modal-winner-num" id="winnerNumber">--</div>
       <p id="winnerNote">Se ha retirado de la ruleta.</p>
       <div class="modal-actions">
-        <button class="btn-secondary" id="keepWinnerBtn" type="button" style="display:none;">Dejar en ruleta</button>
         <button class="btn-primary" id="closeWinnerBtn" type="button" style="flex:0 0 auto;padding:10px 22px;">Continuar</button>
       </div>
     </div>
@@ -531,7 +575,7 @@
   <div class="modal-backdrop" id="resetModal">
     <div class="modal">
       <h3>¿Reiniciar la ruleta?</h3>
-      <p>Se restaurarán todos los números del rango actual y se borrará el historial guardado.</p>
+      <p>Se restaurarán todos los números del rango actual (en orden aleatorio) y se borrará el historial guardado.</p>
       <div class="modal-actions">
         <button class="btn-secondary" id="cancelResetBtn" type="button">Cancelar</button>
         <button class="btn-primary" id="confirmResetBtn" type="button" style="background:#ef4444;flex:0 0 auto;padding:10px 20px;">Sí, reiniciar</button>
@@ -555,9 +599,8 @@
 
   <script>
     (function () {
-      const STORAGE_KEY = "ruleta_progreso_v4";
+      const STORAGE_KEY = "ruleta_aleatoria_v6";
 
-      // Paleta amigable, luminosa y armoniosa
       const PALETTE = [
         "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa",
         "#f472b6", "#2dd4bf", "#fb923c", "#818cf8", "#a3e635",
@@ -579,7 +622,6 @@
       let lastTickIndex = -1;
       let audioCtx = null;
 
-      // Referencias DOM
       const wheelCanvas = document.getElementById("wheel");
       const ctx = wheelCanvas.getContext("2d");
       const zoomBox = document.getElementById("zoomBox");
@@ -598,9 +640,15 @@
       const maxInput = document.getElementById("maxInput");
       const saveTextEl = document.getElementById("saveText");
 
+      const manualRemoveInput = document.getElementById("manualRemoveInput");
+      const manualRemoveBtn = document.getElementById("manualRemoveBtn");
+      const manualRemoveHint = document.getElementById("manualRemoveHint");
+
       const spinBtn = document.getElementById("spinBtn");
       const undoBtn = document.getElementById("undoBtn");
       const toggleAutoRemove = document.getElementById("toggleAutoRemove");
+      const shuffleBtn = document.getElementById("shuffleBtn");
+      const sortBtn = document.getElementById("sortBtn");
       const toggleZoom = document.getElementById("toggleZoom");
       const toggleSound = document.getElementById("toggleSound");
       const applyRangeBtn = document.getElementById("applyRangeBtn");
@@ -611,7 +659,6 @@
       const winnerNumberEl = document.getElementById("winnerNumber");
       const winnerNoteEl = document.getElementById("winnerNote");
       const closeWinnerBtn = document.getElementById("closeWinnerBtn");
-      const keepWinnerBtn = document.getElementById("keepWinnerBtn");
 
       const resetModal = document.getElementById("resetModal");
       const cancelResetBtn = document.getElementById("cancelResetBtn");
@@ -624,10 +671,21 @@
       const loadBackupBtn = document.getElementById("loadBackupBtn");
       const closeBackupBtn = document.getElementById("closeBackupBtn");
 
-      function buildRange(min, max) {
+      function shuffleArray(arr) {
+        const copy = arr.slice();
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const temp = copy[i];
+          copy[i] = copy[j];
+          copy[j] = temp;
+        }
+        return copy;
+      }
+
+      function buildRange(min, max, randomize = true) {
         const arr = [];
         for (let i = min; i <= max; i++) arr.push(i);
-        return arr;
+        return randomize ? shuffleArray(arr) : arr;
       }
 
       function saveState() {
@@ -650,9 +708,61 @@
             }
           }
         } catch (e) {}
-        state.remaining = buildRange(state.min, state.max);
+        state.remaining = buildRange(state.min, state.max, true);
         state.history = [];
         state.angle = 0;
+      }
+
+      function parseNumbersToRemove(text) {
+        const tokens = text.split(/[\s,;]+/).filter(Boolean);
+        const result = new Set();
+        tokens.forEach((tok) => {
+          const rangeMatch = tok.match(/^(\d+)-(\d+)$/);
+          if (rangeMatch) {
+            const a = parseInt(rangeMatch[1], 10);
+            const b = parseInt(rangeMatch[2], 10);
+            const start = Math.min(a, b);
+            const end = Math.max(a, b);
+            for (let i = start; i <= end && i - start <= 1000; i++) {
+              result.add(i);
+            }
+          } else if (/^\d+$/.test(tok)) {
+            result.add(parseInt(tok, 10));
+          }
+        });
+        return Array.from(result);
+      }
+
+      function removeManualNumbers() {
+        if (spinning) return;
+        const toRemove = parseNumbersToRemove(manualRemoveInput.value);
+        if (toRemove.length === 0) {
+          manualRemoveHint.textContent = "Escribe al menos un número válido (ej: 5, 12, 40-45).";
+          return;
+        }
+
+        const removeSet = new Set(toRemove);
+        const actuallyRemoved = [];
+        state.remaining = state.remaining.filter((n) => {
+          if (removeSet.has(n)) {
+            actuallyRemoved.push(n);
+            return false;
+          }
+          return true;
+        });
+
+        if (actuallyRemoved.length > 0) {
+          // Agrega los retirados al inicio del historial
+          actuallyRemoved.forEach((n) => {
+            if (!state.history.includes(n)) state.history.unshift(n);
+          });
+          manualRemoveInput.value = "";
+          manualRemoveHint.textContent = `Se retiraron ${actuallyRemoved.length} número(s) y se guardó el cambio.`;
+          saveState();
+          updateUI();
+        } else {
+          manualRemoveHint.textContent = "Esos números no estaban disponibles en la ruleta.";
+        }
       }
 
       function getAudioContext() {
@@ -666,7 +776,6 @@
         return audioCtx;
       }
 
-      // Nuevo sonido de giro: clic suave tipo madera/marimba
       function playTickSound() {
         if (!state.sound) return;
         const ac = getAudioContext();
@@ -685,7 +794,6 @@
         osc.stop(now + 0.045);
       }
 
-      // Nuevo sonido ganador: acorde cálido tipo campana/arpegio
       function playWinSound() {
         if (!state.sound) return;
         const ac = getAudioContext();
@@ -712,7 +820,6 @@
         const count = state.remaining.length;
         if (count === 0) return -1;
         const slice = (Math.PI * 2) / count;
-        // La flecha apunta arriba (-PI / 2)
         const normalized = ((-Math.PI / 2 - angle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
         return Math.floor(normalized / slice) % count;
       }
@@ -770,7 +877,6 @@
             ctx.stroke();
           }
 
-          // Texto radial nítido
           const showAll = count <= 140 || i % 2 === 0;
           if (showAll) {
             ctx.save();
@@ -798,14 +904,12 @@
           }
         }
 
-        // Borde exterior suave
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 6;
         ctx.stroke();
 
-        // Centro
         const last = state.history.length ? state.history[0] : "--";
         ctx.beginPath();
         ctx.arc(cx, cy, 48, 0, Math.PI * 2);
@@ -841,7 +945,6 @@
         zctx.clearRect(0, 0, zoomCanvas.width, zoomCanvas.height);
         zctx.drawImage(wheelCanvas, sx, sy, sw, sh, 0, 0, zoomCanvas.width, zoomCanvas.height);
 
-        // Línea guía de la flecha
         zctx.strokeStyle = "#e11d48";
         zctx.lineWidth = 2;
         zctx.beginPath();
@@ -869,6 +972,8 @@
 
         spinBtn.disabled = spinning || state.remaining.length === 0;
         undoBtn.disabled = spinning || state.history.length === 0;
+        shuffleBtn.disabled = spinning || state.remaining.length < 2;
+        sortBtn.disabled = spinning || state.remaining.length < 2;
 
         renderHistory();
         drawWheel();
@@ -930,6 +1035,8 @@
         spinning = true;
         spinBtn.disabled = true;
         undoBtn.disabled = true;
+        shuffleBtn.disabled = true;
+        sortBtn.disabled = true;
 
         const startAngle = state.angle;
         const extraSpins = 5 + Math.random() * 3;
@@ -966,11 +1073,9 @@
               state.remaining.splice(winIdx, 1);
               state.history.unshift(winner);
               winnerNoteEl.textContent = "Se ha retirado de la ruleta y se guardó automáticamente.";
-              keepWinnerBtn.style.display = "none";
             } else {
               state.history.unshift(winner);
               winnerNoteEl.textContent = "Modo auto-retirar desactivado: sigue en la ruleta.";
-              keepWinnerBtn.style.display = "none";
             }
 
             saveState();
@@ -982,9 +1087,16 @@
         requestAnimationFrame(animate);
       }
 
-      // Eventos
       spinBtn.addEventListener("click", spin);
       wheelCanvas.addEventListener("click", spin);
+
+      manualRemoveBtn.addEventListener("click", removeManualNumbers);
+      manualRemoveInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          removeManualNumbers();
+        }
+      });
 
       document.addEventListener("keydown", (e) => {
         if (e.code === "Space" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
@@ -998,7 +1110,6 @@
         const last = state.history.shift();
         if (!state.remaining.includes(last)) {
           state.remaining.push(last);
-          state.remaining.sort((a, b) => a - b);
         }
         saveState();
         updateUI();
@@ -1006,6 +1117,18 @@
 
       toggleAutoRemove.addEventListener("click", () => {
         state.autoRemove = !state.autoRemove;
+        saveState();
+        updateUI();
+      });
+
+      shuffleBtn.addEventListener("click", () => {
+        state.remaining = shuffleArray(state.remaining);
+        saveState();
+        updateUI();
+      });
+
+      sortBtn.addEventListener("click", () => {
+        state.remaining.sort((a, b) => a - b);
         saveState();
         updateUI();
       });
@@ -1028,7 +1151,7 @@
         if (isNaN(min) || isNaN(max) || max <= min || max - min > 1000) return;
         state.min = min;
         state.max = max;
-        state.remaining = buildRange(min, max);
+        state.remaining = buildRange(min, max, true);
         state.history = [];
         state.angle = 0;
         saveState();
@@ -1038,7 +1161,7 @@
       resetBtn.addEventListener("click", () => resetModal.classList.add("open"));
       cancelResetBtn.addEventListener("click", () => resetModal.classList.remove("open"));
       confirmResetBtn.addEventListener("click", () => {
-        state.remaining = buildRange(state.min, state.max);
+        state.remaining = buildRange(state.min, state.max, true);
         state.history = [];
         state.angle = 0;
         saveState();
@@ -1093,7 +1216,6 @@
 
       closeBackupBtn.addEventListener("click", () => backupModal.classList.remove("open"));
 
-      // Inicio inmediato
       loadState();
       updateUI();
     })();
